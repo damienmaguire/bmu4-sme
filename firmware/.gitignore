@@ -1,0 +1,13 @@
+# Compiled objects, intermediate build files, and firmware binaries
+# (Do not commit binaries to damienmaguire/bmu4-sme; distribute via GitHub Releases)
+obj/
+firmware-out/
+*.o
+*.d
+*.elf
+*.bin
+*.hex
+*.map
+*.lst
+*.su
+bmu4_sbox

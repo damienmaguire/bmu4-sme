@@ -1,0 +1,6 @@
+[submodule "firmware/libopeninv"]
+	path = firmware/libopeninv
+	url = https://github.com/damienmaguire/libopeninv.git
+[submodule "firmware/libopencm3"]
+	path = firmware/libopencm3
+	url = https://github.com/jsphuebner/libopencm3
