@@ -1,0 +1,44 @@
+# Dig2 — tag high-nibble 1 vs 2 = CID0/CID1?
+# Source: Decode11 + Decode12_head Saleae under analysis/saleae/
+# Labels: [CONFIRMED]/[ANALYSIS]/[HYPOTHESIS]
+
+## Schedule [CONFIRMED]
+Tags cycle 11/15/19/1D/21/25/29/2D.
+Within each ~10 ms poll epoch the firmware first issues a cluster of reads/writes
+with tag_hi=1, then the same register set with tag_hi=2 (SYS_CFG1 0004/03 is
+polled more often on thi=1).
+
+## Divergent slave state by tag_hi [CONFIRMED Decode12]
+| Reg | thi=1 (tags 1x) | thi=2 (tags 2x) |
+|-----|-----------------|-----------------|
+| GPIO_CFG1 (1D) | 0x1551 | 0x0055 |
+| FAULT1 block (24) | 0048,0040,8000 | 004C,0040,8000 |
+| MEAS 3B (6 words) | all live ~0xB2xx-B3xx | w1-w3 often 0x8000; w0/w4/w5 ~0xE5xx |
+| MEAS 41 (10 words) | pack-like w6 med~0x83B0; CP floors ~0xC0C4 | different scales (w0~0xDC0B, w6~0xC01x) |
+| SYS_CFG1 (03) | 0x0A01 | 0x0A01 (same) |
+
+## INIT / CID assignment [CONFIRMED Saleae Decode11 init window ~t=4.878]
+  READ  0001 0115
+  WRITE 0011 011A   ; INIT data=0x0011 = CID=1 | BUS_SW (NXP BCC_RW_CID_MASK=0xF, bit4 bus switch)
+  READ  0001 012D   ; read back with tag_hi=2
+
+Only one INIT write visible in this capture; daisy BUS_SW then addresses the
+second node. Ongoing poll uses tag_hi as the per-node discriminator on the wire.
+
+## Verdict
+[CONFIRMED] tag high-nibble 1 vs 2 selects the two MC33772BTC0AE nodes (CID-correlated),
+NOT a live/stale half of one node. Evidence: different GPIO_CFG1, different analog
+clusters, INIT CID write, alternating poll schedule.
+
+## Which tag half for which analog cluster (Damien)
+[ANALYSIS]
+- Use **tag_hi=1** (0x11/15/19/1D) for the **000A/41 pack/link/DC-CP map** Damien
+  already scaled (word6 pack floor ~32800/0x83B0 class) and for the live-looking 3B cluster.
+- Use **tag_hi=2** (0x21/25/29/2D) for the **other pyro-well / 0-cell-like** node:
+  3B words 1-3 often 0x8000; 41 has a different divider assignment.
+- Both nodes share SYS_CFG1=0x0A01 (incl. I_MEAS_EN) after init.
+- GPIO_CFG1 must be programmed per node: 0x1551 (thi=1) vs 0x0055 (thi=2).
+
+[HYPOTHESIS] thi=1 ↔ CID1 (matches INIT write 0x0011); thi=2 ↔ CID2 after bus switch.
+Exact CID number ↔ tag_hi pairing is consistent with that but not independently
+proven beyond the single INIT write of CID=1.

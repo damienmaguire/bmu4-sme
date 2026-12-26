@@ -1,0 +1,49 @@
+# Dig1 — DAT_7000a2ac bit9 → SYS_CFG1 I_MEAS_EN?
+
+## Verdict: REFUTED as TPL feed [CONFIRMED firmware + Saleae]
+DAT_7000a2ac bit9 is a **local DSPR status latch** inside a small handshake cluster
+(FUN_80203ca6 / 80203d12 / 80203f86 / 80204164). After FUN_80203ee6 → FUN_8020cb0a
+→ FUN_8020c46c succeeds, FUN_80203f86 does:
+  DAT_7000a2ac = (DAT_7000a2ac & ~0x200) | 0x200;
+No other ASW consumer of this bit was found that builds a TPL WRITE. FUN_8020c46c
+is a generic multi-caller wait/complete helper (HSM/SHE-style error codes), not BCC.
+
+## SYS_CFG1 on the wire already has I_MEAS_EN [CONFIRMED Saleae] — prior doc WRONG
+Steady-state SYS_CFG1 = 0x0A01 = bits {0, 9, 11}:
+  bit9  = I_MEAS_EN (0x0200) SET
+  bits10-12 DIAG_TIMEOUT field = 2 (0.1 s enum)
+  CYCLIC_TIMER = 0 (disabled)
+Earlier claim "I_MEAS_EN=0 on fired-PSS unit" mis-parsed 0x0A01.
+
+## OEM enable write sequence [CONFIRMED Decode11 t≈4.878..4.945]
+  0001 0115          ; READ INIT
+  0011 011A          ; WRITE INIT CID=1|BUS_SW
+  0001 012D          ; READ INIT (tag_hi=2)
+  (batch incl. 0A01 0303 …) ; early SYS_CFG1=0x0A01 already in a multi-word txn
+  1551 1D16          ; GPIO_CFG1 node thi=1
+  0055 1D2A          ; GPIO_CFG1 node thi=2
+  0C3F 060F          ; ADC_CFG
+  0801 0312 / 0841 0316 / 0600 051A   ; SYS_CFG1 mid (no I_MEAS) + SYS_CFG2, thi=1
+  0801 032E / 0841 0322 / 0600 0526   ; same for thi=2
+  0000 0512 / 0A01 0316               ; final SYS_CFG1=0x0A01 (I_MEAS_EN) thi=1
+  0000 052A / 0A01 032E               ; final SYS_CFG1=0x0A01 thi=2
+
+## Isense despite enable [CONFIRMED Decode12]
+With I_MEAS_EN set, MEAS_ISENSE1 (2D word3) is still often 0x8000/0xFFFF;
+MEAS_ISENSE2 (word4) looks live (~0x8305). So the open-pyro / shunt / fault path
+is NOT gated solely by clearing SYS_CFG1 bit9 on this capture.
+
+## Pyro/HVIL/crash precondition on setting DAT_7000a2ac bit9
+No pyro/HVIL/PSS check found in FUN_80203f86 path [ANALYSIS]. That latch is
+unrelated to TPL. No firmware gate from PSS→SYS_CFG1 bit9 was proven; OEM sets
+bit9 anyway on the fired-PSS unit.
+
+## STM32 enable recipe (Damien) [ANALYSIS/FALLBACK]
+1. Close PSS monitor loops with resistors (bench safety).
+2. Replay OEM init above (both tag halves), ending with WRITE `0A01 03tt`
+   for tt in {0x16,0x2E} (or rotate tags). Do NOT use 0x0C01 — 0x0A01 already
+   has I_MEAS_EN; 0x0C01 would also set bit10 of DIAG_TIMEOUT differently.
+3. Keep ADC_CFG heartbeat `0C3F 06tt` and per-node GPIO_CFG1.
+4. Poll `0005 2Dtt` and watch word3/word4 leave 0x8000 under known current.
+5. If still stuck, check FAULT1..3 (0003 24tt) and PSS continuity into the AFE
+   GPIO — enable bit is already on.

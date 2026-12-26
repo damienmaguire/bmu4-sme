@@ -1,0 +1,70 @@
+# Dig3 — Contactor / precharge / HVIL / reed / pyro GPIO map (partial)
+
+## Port base table @ 0x801A136C [CONFIRMED]
+Flash words (LE) → TC275 PORT module bases used by Dio:
+
+| Index | Address    | Port |
+|------:|------------|------|
+| 0 | F003A000 | P00 |
+| 1 | F003A100 | P01 |
+| 2 | F003A200 | P02 |
+| 3 | F003AA00 | P10 |
+| 4 | F003AB00 | P11 |
+| 5 | F003AD00 | P13 |
+| 6 | F003AE00 | P14 |
+| 7 | F003AF00 | P15 |
+| 8 | F003B400 | P20 |
+| 9 | F003B600 | P22 |
+| 10 | F003B700 | P23 |
+| 11 | F003C100 | P33 |
+| 12 | F003C800 | P40 |
+| 13 | F0036000 | (extra / SBC-related region; see extract_port_table.txt) |
+
+## High-level Dio API [CONFIRMED Ghidra]
+| Func | Role | Evidence |
+|------|------|----------|
+| FUN_8023F9CA(ch) | drive/output path (type byte == 2) | checks desc+5 == 2 |
+| FUN_8023F80E(ch) | read input mirror (type byte == 3) | returns DAT_7000db6a[ch*0x18] |
+| FUN_8023FC6A / FUN_8023F570 | mode/config (dir 1/2/3) | writes via FUN_80254890 |
+| FUN_802547D2 | map logical id → (mod,ch) via ROM @ 801A58C2 | |
+| FUN_80254890 / FUN_802548DA | write/read Dio register file @ F010xxxx index | MCAL-style shadow, not raw Pxx_OMR in decomp |
+
+Pin descriptors: runtime ptr DAT_70009978 → count + table of 0x18-stride entries
+(+4 enable, +5 type: 2=out 3=in). 37+ ASW callers — names remain dark (no contactor ASCII).
+
+## Channel→(mod,ch) pairs @ 801A58C2 [CONFIRMED] (first 16; + DAT_7001a410 bias at runtime)
+idx: (0,9)(0,2)(0,1)(2,4)(4,4)(0,4)(0,0)(3,4)(2,6)(1,3)(1,5)(1,4)(0,5)(1,0)(1,1)(4,0)
+These are MCAL module/channel indices, NOT yet buzzed to PCB net names.
+
+## TLE9263BQX / contactor drive [ANALYSIS]
+- SBC present on board [CONFIRMED hardware].
+- Config block @ 0x801AA820 starts with **QSPI3=F0002600** and **QSPI4=F0002700**
+  (MC33664 TX/RX), consumed by FUN_8021841C → FUN_80218CDE. Ghidra labels those
+  accesses "MSC0_*" but the base address is QSPI — treat as QSPI init [ANALYSIS].
+- Contactor coils are on the **logic-board loom**, not the bottom sense PCB
+  [CONFIRMED hardware]. Likely TLE9263 HS outputs and/or discrete NCV/HS drivers
+  behind SBC SPI — **register→coil map NOT decoded** (no TLE9263 ASCII; SPI/MSC
+  traffic to SBC not isolated in this dig).
+- Reed: 5 V from logic, low-side across mezzanine [CONFIRMED hardware] — firmware
+  channel index still unnamed.
+- HVIL: digital input candidate among type==3 Dio channels — not identified.
+- Pyro monitors: land on **bottom AFEs** (PSS1/PSS4 pairs) [CONFIRMED hardware /
+  README]; TC275 may also see derived flags, but primary continuity is AFE-side.
+
+## Best pin-candidate list (evidence only) [HYPOTHESIS]
+Until schematic/buzz-out:
+1. Any FUN_8023F9CA channel that toggles when OEM closes contactors (need live trace).
+2. Dio type==2 channels in the 801A58C2 map above as output candidates (contactor +, −, precharge, reed LS).
+3. Dio type==3 channels as HVIL / sense inputs.
+4. Do **not** assume bottom-board TPL GPIO_CFG1 bits drive contactors — those are
+   AFE precision I/O (pyro/NTC routing), node-specific 0x1551 vs 0x0055.
+
+## QSPI3 TX path note (cheap Dig) [CONFIRMED/ANALYSIS]
+- Table @ 0x801AA820: {base F0002600, buf 700034BC, BACON/ECON words 00030004 /
+  00030104, timing 0AA28000 / 00002079 / …} and sibling F0002700 for RX.
+- Init: FUN_8021841C installs pointers DAT_700187d4=0x801AA820 etc., calls
+  FUN_80218CDE per channel.
+- Frame builder that packs `(count,(reg<<8)|tag)` still not locked to a single
+  function in this dig — TX path is QSPI3 with OEM 16-bit words as captured;
+  STM32 should match Saleae timing (~10 ms epoch, tag rotate) rather than raw
+  NXP 40-bit BCC.

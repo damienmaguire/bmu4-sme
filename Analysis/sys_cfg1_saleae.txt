@@ -1,0 +1,16 @@
+# SYS_CFG1 / I_MEAS_EN Saleae notes (corrected Dig1)
+
+## Steady state [CONFIRMED Decode11/12]
+SYS_CFG1 readback = 0x0A01 on BOTH tag_hi 1 and 2.
+  bits set: 0, 9, 11
+  bit9 = I_MEAS_EN (0x0200)  <<< SET (earlier dig mis-stated as clear)
+  DIAG_TIMEOUT field (bits10-12) = 2
+  CYCLIC_TIMER (bits13-15) = 0 (disabled)
+
+## Init writes [CONFIRMED Decode11 ~4.887..4.945]
+  0801 03tt  — mid (no I_MEAS)
+  0841 03tt  — mid (+ GO2DIAG bit6)
+  0A01 03tt  — final (I_MEAS_EN on) for tt tag_hi 1 and 2
+
+## Isense [CONFIRMED Decode12]
+Even with I_MEAS_EN=1: MEAS_ISENSE1 often 0x8000/FFFF; MEAS_ISENSE2 ~0x8305 live.
